@@ -26,6 +26,82 @@
 
 agy 后端的内部端口由脚本自动识别。后端重启换端口时，转发自动调整，无需手动指定。
 
+## 如何提前配置服务器代理
+
+如果服务器已有可用代理，直接复用即可；下面的教程用于首次配置。示例采用“服务器通过 SSH 使用你电脑上的代理”的方式，端口只在配置这条代理链路时指定，不需要传给本项目的安装器或转发脚本。
+
+### 确认电脑上的代理端口
+
+先启动电脑上的代理软件，查看它的 **HTTP 代理端口** 或 **混合代理端口**。下面假设该端口是 `7890`。请以软件的实际配置为准，不能把只有 SOCKS 服务的端口直接当成 HTTP 代理端口使用。
+
+### 在电脑上建立 SSH 反向隧道
+
+在你的电脑上打开终端执行，将 `user@server` 替换为服务器的 SSH 用户名和地址，将 `7890` 替换为上一步的实际代理端口：
+
+```bash
+ssh -NT \
+  -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=30 \
+  -o ServerAliveCountMax=3 \
+  -R 127.0.0.1:18888:127.0.0.1:7890 \
+  user@server
+```
+
+保持这个终端和电脑上的代理软件运行。`18888` 是在服务器上创建的入口端口，`7890` 是你电脑上的代理端口；SSH 把前者收到的连接转交给后者。你也可以将 `user@server` 换成电脑上已有的 SSH Host 别名，以复用自定义 SSH 端口等连接配置。反向转发的参数含义见 [OpenSSH 官方说明](https://man.openbsd.org/ssh#R)。
+
+若服务器的 `18888` 已被现有隧道使用，不要重复创建；确认原隧道是否可用。若该端口被其他服务占用，可以换成另一个空闲端口，并同步修改下面的服务器环境变量和 VS Code 配置。若提示 `administratively prohibited`，需要服务器管理员检查 SSH 转发权限。
+
+### 在服务器上配置代理环境变量
+
+在服务器终端执行，以下地址指向 SSH 隧道在服务器一侧的入口：
+
+```bash
+export http_proxy=http://127.0.0.1:18888
+export https_proxy="$http_proxy"
+export HTTP_PROXY="$http_proxy"
+export HTTPS_PROXY="$http_proxy"
+export no_proxy=localhost,127.0.0.1,127.0.1.1,::1
+export NO_PROXY="$no_proxy"
+```
+
+需要让新的 Bash 终端继续使用时，将这些配置合并到服务器的 `~/.bashrc` 中；其他 shell 使用对应配置文件。已有 `no_proxy` 规则时，保留原有域名和地址，再合并上述回环地址。`https_proxy` 使用 `http://` 表示连接 HTTP 代理，HTTPS 目标流量可通过它建立 CONNECT 隧道，不需要将地址机械改为 `https://`。
+
+如果服务器可以直接访问组织提供的代理，将第一行的地址替换为该代理地址即可，无需建立 SSH 隧道。远程环境使用 `HTTP_PROXY` 和 `HTTPS_PROXY` 的方式见 [VS Code 官方说明](https://code.visualstudio.com/docs/remote/troubleshooting#_set-httpproxy-httpsproxy-on-the-remote-host)。
+
+### 在 VS Code 中配置远程代理
+
+连接服务器后，打开命令面板，执行 **Preferences: Open Remote Settings (JSON)**，将下列配置合并到远程设置中，保留其他已有设置：
+
+```json
+{
+  "http.proxy": "http://127.0.0.1:18888",
+  "http.noProxy": ["localhost", "127.0.0.1", "127.0.1.1", "::1"],
+  "http.useLocalProxyConfiguration": false
+}
+```
+
+这里配置的是服务器上的代理入口，不是电脑上的 `7890`。确认 `http.proxySupport` 没有设置为 `off`，然后执行 **Developer: Reload Window** 并重新打开 Antigravity。若仅修改了环境变量，已有远程 VS Code Server 仍可能保留旧环境，需要重启该远程 Server 并重新连接。远程代理设置及环境更新要求见 [VS Code 远程扩展排查说明](https://code.visualstudio.com/docs/remote/troubleshooting#_extensions-fail-to-connect-to-the-internet-when-installed-remotely)。
+
+### 验证配置的代理是否可用
+
+在服务器执行以下命令。它从当前环境读取已有代理地址和端口，无需再次填写，也不会打印地址中可能包含的认证信息：
+
+```bash
+server_proxy_url="${https_proxy:-${HTTPS_PROXY:-${all_proxy:-${ALL_PROXY:-}}}}"
+if [ -z "$server_proxy_url" ]; then
+  echo '当前终端未配置 HTTPS_PROXY、https_proxy 或 ALL_PROXY、all_proxy。'
+else
+  curl --proxy "$server_proxy_url" --noproxy '' \
+    --connect-timeout 8 --max-time 15 \
+    -sS -o /dev/null -w 'Google through proxy: HTTP %{http_code}\n' \
+    https://accounts.google.com
+fi
+```
+
+`302` 等正常 HTTP 响应说明这次请求通过配置的代理到达了 Google。连接代理失败时，依次检查电脑上的代理软件、SSH 隧道和服务器入口端口。终端 curl 不会读取 VS Code 的 `http.proxy` 设置，所以只配置远程设置时，应通过扩展中的实际请求及日志验证。
+
+代理连通后，再按下文安装本项目。以后本项目仍无需填写代理端口，agy 继续使用你已配置好的代理。
+
 ## 先判断是否符合本机地址问题
 
 在服务器执行：
