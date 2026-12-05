@@ -1,0 +1,12 @@
+[Unit]
+Description=Bridge Antigravity hub loopback addresses for this user
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 "%h/.gemini/bin/antigravity-loopback-relay.py"
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
