@@ -51,6 +51,35 @@ ssh -NT \
 
 若服务器的 `18888` 已被现有隧道使用，不要重复创建；确认原隧道是否可用。若该端口被其他服务占用，可以换成另一个空闲端口，并同步修改下面的服务器环境变量和 VS Code 配置。若提示 `administratively prohibited`，需要服务器管理员检查 SSH 转发权限。
 
+### 将隧道写入本地 SSH 配置
+
+也可以提前将隧道写入**你电脑上的** `~/.ssh/config`，Windows OpenSSH 通常使用 `%USERPROFILE%\.ssh\config`。这样每次无需输入完整的 `-R` 参数。配置文件中的 `RemoteForward` 对应命令行反向转发，语法见 [OpenSSH 配置说明](https://man.openbsd.org/ssh_config#RemoteForward)。
+
+下面为同一台服务器设置两个别名，共用地址、用户名和 SSH 端口；将 `server.example.com`、`your_username`、`22` 和本地代理端口 `7890` 替换为实际值。将这些配置放在已有通用 `Host *` 默认规则之前，并按需保留原来的密钥、跳板机等连接设置。
+
+```sshconfig
+Host my-server my-server-proxy
+    HostName server.example.com
+    User your_username
+    Port 22
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+
+Host my-server-proxy
+    RemoteForward 127.0.0.1:18888 127.0.0.1:7890
+    ExitOnForwardFailure yes
+```
+
+在电脑上使用代理隧道别名启动并保持连接：
+
+```bash
+ssh -NT my-server-proxy
+```
+
+VS Code Remote SSH 和日常登录选择 `my-server`。只有 `my-server-proxy` 创建代理转发，可避免多个 VS Code 连接同时尝试监听服务器的 `18888`。这与上一节的完整命令是两种启动方式，选择一种即可，不要为同一个服务器入口端口重复启动隧道。
+
+如果只使用单个 SSH 连接，也可以直接把 `RemoteForward` 和 `ExitOnForwardFailure` 放进原有服务器的 `Host` 段。写入配置本身不会启动隧道，仍需建立并保持连接；连接断开后需要重新启动。服务器环境变量和 VS Code 的代理地址继续指向服务器入口 `127.0.0.1:18888`。
+
 ### 在服务器上配置代理环境变量
 
 在服务器终端执行，以下地址指向 SSH 隧道在服务器一侧的入口：
